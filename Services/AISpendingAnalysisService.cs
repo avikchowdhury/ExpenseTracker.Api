@@ -376,7 +376,7 @@ public sealed class AISpendingAnalysisService : IAISpendingAnalysisService
             .OrderBy(item => item.Date)
             .ToListAsync();
 
-        var drivers = await _unitOfWork.Receipts.Query()
+        var driverTotals = await _unitOfWork.Receipts.Query()
             .AsNoTracking()
             .Where(receipt =>
                 receipt.UserId == userId &&
@@ -384,14 +384,22 @@ public sealed class AISpendingAnalysisService : IAISpendingAnalysisService
                 receipt.UploadedAt < monthEnd &&
                 !string.IsNullOrWhiteSpace(receipt.Category))
             .GroupBy(receipt => receipt.Category!)
-            .Select(group => new ForecastDriverDto
+            .Select(group => new
             {
                 Category = group.Key,
-                Amount = RoundCurrency(group.Sum(item => item.TotalAmount))
+                Amount = group.Sum(item => item.TotalAmount)
             })
             .OrderByDescending(item => item.Amount)
             .Take(3)
             .ToListAsync();
+
+        var drivers = driverTotals
+            .Select(item => new ForecastDriverDto
+            {
+                Category = item.Category,
+                Amount = RoundCurrency(item.Amount)
+            })
+            .ToList();
 
         var recentMonthlyTotals = await _unitOfWork.Receipts.Query()
             .AsNoTracking()
