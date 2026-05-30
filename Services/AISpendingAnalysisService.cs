@@ -12,6 +12,7 @@ public sealed class AISpendingAnalysisService : IAISpendingAnalysisService
     private readonly IBudgetAdvisorService _budgetAdvisorService;
     private readonly IAIModelClient _aiModelClient;
     private readonly IAIInsightsService _aiInsightsService;
+    private readonly DisplayCurrencyFormatter _displayCurrencyFormatter;
     private readonly IMemoryCache _cache;
 
     public AISpendingAnalysisService(
@@ -19,12 +20,14 @@ public sealed class AISpendingAnalysisService : IAISpendingAnalysisService
         IBudgetAdvisorService budgetAdvisorService,
         IAIModelClient aiModelClient,
         IAIInsightsService aiInsightsService,
+        DisplayCurrencyFormatter displayCurrencyFormatter,
         IMemoryCache cache)
     {
         _unitOfWork = unitOfWork;
         _budgetAdvisorService = budgetAdvisorService;
         _aiModelClient = aiModelClient;
         _aiInsightsService = aiInsightsService;
+        _displayCurrencyFormatter = displayCurrencyFormatter;
         _cache = cache;
     }
 
@@ -77,7 +80,7 @@ public sealed class AISpendingAnalysisService : IAISpendingAnalysisService
                 AverageMonth = RoundCurrency(averageMonth),
                 PercentageIncrease = Math.Round(percentageIncrease, 1),
                 Severity = percentageIncrease >= 100 ? ApplicationText.Severity.Critical : percentageIncrease >= 50 ? ApplicationText.Severity.Warning : "normal",
-                Message = $"{entry.Key} is up {percentageIncrease:F0}% vs. your 3-month average ({averageMonth:C0} to {entry.Value:C0})."
+                Message = $"{entry.Key} is up {percentageIncrease:F0}% vs. your 3-month average ({Money(averageMonth, "C0")} to {Money(entry.Value, "C0")})."
             });
         }
 
@@ -111,8 +114,8 @@ public sealed class AISpendingAnalysisService : IAISpendingAnalysisService
 
         var anomalies = await GetSpendingAnomaliesAsync(userId);
         var aiSummary = anomalies.Count > 0
-            ? $"This month you've spent {totalSpend:C0} with {receipts.Count} receipts. Top category: {topCategory}. Notable: {anomalies.First().Message}"
-            : $"This month you've spent {totalSpend:C0} across {receipts.Count} receipts. Top category: {topCategory}. Spending looks steady with no major anomalies.";
+            ? $"This month you've spent {Money(totalSpend, "C0")} with {receipts.Count} receipts. Top category: {topCategory}. Notable: {anomalies.First().Message}"
+            : $"This month you've spent {Money(totalSpend, "C0")} across {receipts.Count} receipts. Top category: {topCategory}. Spending looks steady with no major anomalies.";
 
         var summary = new MonthlySummaryDto
         {
@@ -133,7 +136,7 @@ public sealed class AISpendingAnalysisService : IAISpendingAnalysisService
         var forecast = await BuildForecastAsync(userId, DateTime.UtcNow);
         var narrative = await GetCachedModelReplyAsync(
             $"{GetUserCacheKey("forecast-narrative", userId)}:{forecast.ReferenceUtc:yyyyMM}:{RoundCurrency(forecast.CurrentSpend)}:{RoundCurrency(forecast.ProjectedMonthEnd)}:{RoundCurrency(forecast.TotalBudget)}:{forecast.Trend}",
-            $"Forecast: currently at {forecast.CurrentSpend:C} after {forecast.DaysElapsed} days. Projected end: {forecast.ProjectedMonthEnd:C}. Budget: {forecast.TotalBudget:C}. Give a brief 1-sentence spending forecast advice.",
+            $"Forecast: currently at {Money(forecast.CurrentSpend)} after {forecast.DaysElapsed} days. Projected end: {Money(forecast.ProjectedMonthEnd)}. Budget: {Money(forecast.TotalBudget)}. Give a brief 1-sentence spending forecast advice.",
             forecast.Snapshot,
             forecast.FallbackNarrative);
 
@@ -286,12 +289,12 @@ public sealed class AISpendingAnalysisService : IAISpendingAnalysisService
         var newVendors = vendors.Count(vendor => vendor.Trend == "new");
         var fallback = topVendor == null
             ? "No vendor data available yet. Upload receipts to see vendor analysis."
-            : $"Your top vendor is {topVendor.Vendor} at {topVendor.TotalSpend:C} this month. {(newVendors > 0 ? $"{newVendors} new vendors appeared this month." : "Vendor mix is consistent with last month.")}";
+            : $"Your top vendor is {topVendor.Vendor} at {Money(topVendor.TotalSpend)} this month. {(newVendors > 0 ? $"{newVendors} new vendors appeared this month." : "Vendor mix is consistent with last month.")}";
 
         var snapshot = await _aiInsightsService.GetInsightsAsync(userId);
         var narrative = await GetCachedModelReplyAsync(
             $"{GetUserCacheKey("vendor-analysis-narrative", userId)}:{now:yyyyMM}:{topVendor?.Vendor ?? "none"}:{topVendor?.TotalSpend ?? 0m}:{newVendors}",
-            $"Vendor analysis for {now:MMMM}: top vendor is {topVendor?.Vendor ?? "none"} ({topVendor?.TotalSpend:C}). {newVendors} new vendors. Give one sentence of vendor spending observation.",
+            $"Vendor analysis for {now:MMMM}: top vendor is {topVendor?.Vendor ?? "none"} ({Money(topVendor?.TotalSpend ?? 0m)}). {newVendors} new vendors. Give one sentence of vendor spending observation.",
             snapshot,
             fallback);
 
@@ -343,7 +346,7 @@ public sealed class AISpendingAnalysisService : IAISpendingAnalysisService
             return new DuplicateCheckResultDto
             {
                 IsDuplicate = true,
-                Warning = $"A receipt from {vendor} for {amount:C} was already uploaded within the last 7 days.",
+                Warning = $"A receipt from {vendor} for {Money(amount)} was already uploaded within the last 7 days.",
                 PotentialMatches = matches
             };
         }
@@ -415,10 +418,10 @@ public sealed class AISpendingAnalysisService : IAISpendingAnalysisService
         var trend = GetForecastTrend(projectedMonthEnd, budgetAdvisor.TotalBudget);
         var topCategory = drivers.FirstOrDefault()?.Category ?? ApplicationText.Defaults.NotAvailable;
         var fallbackNarrative = trend == ApplicationText.Severity.Critical
-            ? $"You're on pace to spend {projectedMonthEnd:C} this month. That exceeds your budget and deserves an immediate cutback plan."
+            ? $"You're on pace to spend {Money(projectedMonthEnd)} this month. That exceeds your budget and deserves an immediate cutback plan."
             : trend == ApplicationText.Severity.Warning
-                ? $"Projected month-end spend of {projectedMonthEnd:C} is approaching your limit. Watch your top categories."
-                : $"Spending looks controlled at {dailyAverage:C}/day. Projected month-end total: {projectedMonthEnd:C}.";
+                ? $"Projected month-end spend of {Money(projectedMonthEnd)} is approaching your limit. Watch your top categories."
+                : $"Spending looks controlled at {Money(dailyAverage)}/day. Projected month-end total: {Money(projectedMonthEnd)}.";
 
         var snapshot = new AiInsightSnapshotDto
         {
@@ -501,7 +504,7 @@ public sealed class AISpendingAnalysisService : IAISpendingAnalysisService
         _ => "On track"
     };
 
-    private static string BuildWhatIfSummary(
+    private string BuildWhatIfSummary(
         ForecastComputation forecast,
         decimal adjustedProjectedMonthEnd,
         string adjustedTrend,
@@ -509,16 +512,19 @@ public sealed class AISpendingAnalysisService : IAISpendingAnalysisService
         decimal netChange)
     {
         var categories = string.Join(", ", adjustments.Select(adjustment =>
-            $"{adjustment.Category} {(adjustment.DeltaAmount < 0 ? adjustment.DeltaAmount.ToString("C") : $"+{adjustment.DeltaAmount:C}")}"));
+            $"{adjustment.Category} {(adjustment.DeltaAmount < 0 ? Money(adjustment.DeltaAmount) : $"+{Money(adjustment.DeltaAmount)}")}"));
         var changeSummary = netChange < 0
-            ? $"cuts projected spend by {Math.Abs(netChange):C}"
-            : $"adds {netChange:C} to projected spend";
+            ? $"cuts projected spend by {Money(Math.Abs(netChange))}"
+            : $"adds {Money(netChange)} to projected spend";
 
-        return $"{categories} {changeSummary}, moving your month-end projection from {forecast.ProjectedMonthEnd:C} to {adjustedProjectedMonthEnd:C}. Risk shifts from {GetForecastTrendLabel(forecast.Trend).ToLowerInvariant()} to {GetForecastTrendLabel(adjustedTrend).ToLowerInvariant()}.";
+        return $"{categories} {changeSummary}, moving your month-end projection from {Money(forecast.ProjectedMonthEnd)} to {Money(adjustedProjectedMonthEnd)}. Risk shifts from {GetForecastTrendLabel(forecast.Trend).ToLowerInvariant()} to {GetForecastTrendLabel(adjustedTrend).ToLowerInvariant()}.";
     }
 
     private static decimal RoundCurrency(decimal value) =>
         Math.Round(value, 2, MidpointRounding.AwayFromZero);
+
+    private string Money(decimal amount, string format = "C2") =>
+        _displayCurrencyFormatter.FormatFromBase(amount, format);
 
     private async Task<string> GetCachedModelReplyAsync(
         string cacheKey,

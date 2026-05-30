@@ -12,7 +12,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\Services\**\*.cs"
-             Exclude="..\..\Services\AIExpenseTextParser.cs;..\..\Services\AIModelClient.cs;..\..\Services\AIReceiptVisionParser.cs;..\..\Services\AIResponseTextExtractor.cs;..\..\Services\AvatarStorageService.cs;..\..\Services\EmailService.cs;..\..\Services\FileStoragePaths.cs;..\..\Services\IAIExpenseTextParser.cs;..\..\Services\IAIModelClient.cs;..\..\Services\IAIReceiptVisionParser.cs;..\..\Services\IAvatarStorageService.cs;..\..\Services\IEmailService.cs;..\..\Services\IJwtService.cs;..\..\Services\IPasswordHashService.cs;..\..\Services\JwtService.cs;..\..\Services\PasswordHashService.cs"
+             Exclude="..\..\Services\AIExpenseTextParser.cs;..\..\Services\AIModelClient.cs;..\..\Services\AIReceiptVisionParser.cs;..\..\Services\AIResponseTextExtractor.cs;..\..\Services\AvatarStorageService.cs;..\..\Services\DisplayCurrencyFormatter.cs;..\..\Services\EmailService.cs;..\..\Services\FileStoragePaths.cs;..\..\Services\IAIExpenseTextParser.cs;..\..\Services\IAIModelClient.cs;..\..\Services\IAIReceiptVisionParser.cs;..\..\Services\IAvatarStorageService.cs;..\..\Services\IEmailService.cs;..\..\Services\IJwtService.cs;..\..\Services\IPasswordHashService.cs;..\..\Services\JwtService.cs;..\..\Services\PasswordHashService.cs"
              Link="Services\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 

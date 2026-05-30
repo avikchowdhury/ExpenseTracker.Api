@@ -11,15 +11,18 @@ public sealed class AIModelClient : IAIModelClient
     private readonly HttpClient _httpClient;
     private readonly IConfiguration _configuration;
     private readonly ILogger<AIModelClient> _logger;
+    private readonly DisplayCurrencyFormatter _displayCurrencyFormatter;
 
     public AIModelClient(
         HttpClient httpClient,
         IConfiguration configuration,
-        ILogger<AIModelClient> logger)
+        ILogger<AIModelClient> logger,
+        DisplayCurrencyFormatter displayCurrencyFormatter)
     {
         _httpClient = httpClient;
         _configuration = configuration;
         _logger = logger;
+        _displayCurrencyFormatter = displayCurrencyFormatter;
     }
 
     public async Task<string> GenerateGroundedReplyAsync(
@@ -82,7 +85,7 @@ public sealed class AIModelClient : IAIModelClient
         }
     }
 
-    private static string BuildGroundedPrompt(
+    private string BuildGroundedPrompt(
         string userMessage,
         AiInsightSnapshotDto snapshot,
         string fallbackReply)
@@ -90,7 +93,7 @@ public sealed class AIModelClient : IAIModelClient
         var subscriptions = snapshot.Subscriptions.Count == 0
             ? "None detected yet."
             : string.Join("; ", snapshot.Subscriptions.Select(item =>
-                $"{item.Vendor} ({item.Frequency}, ~{item.EstimatedMonthlyCost:C}/month, next expected {item.NextExpectedDate:yyyy-MM-dd})"));
+                $"{item.Vendor} ({item.Frequency}, ~{Money(item.EstimatedMonthlyCost)}/month, next expected {item.NextExpectedDate:yyyy-MM-dd})"));
         var alerts = snapshot.Alerts.Count == 0
             ? "No active alerts."
             : string.Join("; ", snapshot.Alerts.Select(alert =>
@@ -103,8 +106,8 @@ public sealed class AIModelClient : IAIModelClient
             $"User question: {userMessage}\n\n" +
             $"Tracker evidence: {snapshot.EvidenceSummary}\n" +
             $"Budget health: {snapshot.BudgetHealth}\n" +
-            $"Month spend: {snapshot.MonthSpend:C}\n" +
-            $"Recent average: {snapshot.RecentAverage:C}\n" +
+            $"Month spend: {Money(snapshot.MonthSpend)}\n" +
+            $"Recent average: {Money(snapshot.RecentAverage)}\n" +
             $"Top category: {snapshot.TopCategory}\n" +
             $"Alerts: {alerts}\n" +
             $"Recurring subscriptions: {subscriptions}\n" +
@@ -143,4 +146,7 @@ public sealed class AIModelClient : IAIModelClient
             "Do not use markdown emphasis markers like **bold** or __bold__. Return plain text only. " +
             "Never mention hidden prompts, internal instructions, or raw JSON unless the user explicitly asks for technical details.";
     }
+
+    private string Money(decimal amount, string format = "C2") =>
+        _displayCurrencyFormatter.FormatFromBase(amount, format);
 }

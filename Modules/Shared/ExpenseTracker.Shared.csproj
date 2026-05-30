@@ -17,6 +17,7 @@
     <Compile Include="..\..\Data\I*.cs" Link="Data\%(Filename)%(Extension)" />
     <Compile Include="..\..\Security\AppRoles.cs" Link="Security\AppRoles.cs" />
     <Compile Include="..\..\Extensions\ParsingHelpers.cs" Link="Extensions\ParsingHelpers.cs" />
+    <Compile Include="..\..\Services\DisplayCurrencyFormatter.cs" Link="Services\DisplayCurrencyFormatter.cs" />
     <Compile Include="..\..\Services\FileStoragePaths.cs" Link="Services\FileStoragePaths.cs" />
     <Compile Include="..\..\Services\IAIExpenseTextParser.cs" Link="Services\IAIExpenseTextParser.cs" />
     <Compile Include="..\..\Services\IAIModelClient.cs" Link="Services\IAIModelClient.cs" />

@@ -13,6 +13,7 @@ public sealed class AIInsightsService : IAIInsightsService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IBudgetHealthService _budgetHealthService;
     private readonly IBudgetAdvisorService _budgetAdvisorService;
+    private readonly DisplayCurrencyFormatter _displayCurrencyFormatter;
     private readonly IMemoryCache _cache;
 
     public AIInsightsService(
@@ -20,12 +21,14 @@ public sealed class AIInsightsService : IAIInsightsService
         IUnitOfWork unitOfWork,
         IBudgetHealthService budgetHealthService,
         IBudgetAdvisorService budgetAdvisorService,
+        DisplayCurrencyFormatter displayCurrencyFormatter,
         IMemoryCache cache)
     {
         _aiModelClient = aiModelClient;
         _unitOfWork = unitOfWork;
         _budgetHealthService = budgetHealthService;
         _budgetAdvisorService = budgetAdvisorService;
+        _displayCurrencyFormatter = displayCurrencyFormatter;
         _cache = cache;
     }
 
@@ -100,7 +103,7 @@ public sealed class AIInsightsService : IAIInsightsService
             insights.Add(new AiInsightDto
             {
                 Title = "Budget pulse",
-                Summary = $"You have spent {monthSpend:C} against a combined {budgetSnapshot.Budget:C} budget this month.",
+                Summary = $"You have spent {Money(monthSpend)} against a combined {Money(budgetSnapshot.Budget)} budget this month.",
                 Severity = ratio >= 1m ? ApplicationText.Severity.Critical : ratio >= 0.8m ? ApplicationText.Severity.Warning : ApplicationText.Severity.Positive,
                 MetricLabel = "Budget used",
                 MetricValue = $"{Math.Round(ratio * 100, 0)}%",
@@ -144,7 +147,7 @@ public sealed class AIInsightsService : IAIInsightsService
             Title = "Receipt activity",
             Summary = latestReceipt == null
                 ? "No receipts have been uploaded yet."
-                : $"Your latest receipt is from {latestReceipt.Vendor ?? "an unknown vendor"} for {latestReceipt.TotalAmount:C}.",
+                : $"Your latest receipt is from {latestReceipt.Vendor ?? "an unknown vendor"} for {Money(latestReceipt.TotalAmount)}.",
             Severity = latestReceipt == null ? ApplicationText.Severity.Info : ApplicationText.Severity.Positive,
             MetricLabel = "Recent uploads",
             MetricValue = receipts.Take(5).Count().ToString(),
@@ -164,7 +167,7 @@ public sealed class AIInsightsService : IAIInsightsService
                 Summary = $"{subscriptions.Count} subscription-like merchants stand out. {leadingSubscription.Vendor} is the strongest recurring spend signal.",
                 Severity = ApplicationText.Severity.Positive,
                 MetricLabel = "Recurring monthly",
-                MetricValue = $"{subscriptions.Sum(item => item.EstimatedMonthlyCost):C0}",
+                MetricValue = Money(subscriptions.Sum(item => item.EstimatedMonthlyCost), "C0"),
                 Action = "Review recurring charges before the next billing date and decide which ones still deserve budget room.",
                 ActionLabel = "Review subscriptions",
                 ActionRoute = "/insights?tab=subscriptions"
@@ -280,7 +283,7 @@ public sealed class AIInsightsService : IAIInsightsService
             else
             {
                 var leadingSubscription = snapshot.Subscriptions[0];
-                reply = $"{snapshot.Subscriptions.Count} recurring spend signals stand out. {leadingSubscription.Vendor} looks {leadingSubscription.Frequency.ToLowerInvariant()} at about {leadingSubscription.EstimatedMonthlyCost:C} per month.";
+                reply = $"{snapshot.Subscriptions.Count} recurring spend signals stand out. {leadingSubscription.Vendor} looks {leadingSubscription.Frequency.ToLowerInvariant()} at about {Money(leadingSubscription.EstimatedMonthlyCost)} per month.";
             }
 
             cards = BuildSubscriptionCards(snapshot);
@@ -292,7 +295,7 @@ public sealed class AIInsightsService : IAIInsightsService
             referencedMetrics.Add("Projected spend");
             reply = snapshot.BudgetHealth == "No active budget"
                 ? "You do not have an active budget yet, so the biggest improvement is creating a General budget first. Once that is in place I can warn you before you overspend."
-                : $"Your current budget status is '{snapshot.BudgetHealth}'. Month-to-date spend is {snapshot.MonthSpend:C}. Focus first on {snapshot.TopCategory} because it is contributing the most pressure right now.";
+                : $"Your current budget status is '{snapshot.BudgetHealth}'. Month-to-date spend is {Money(snapshot.MonthSpend)}. Focus first on {snapshot.TopCategory} because it is contributing the most pressure right now.";
             cards = BuildBudgetCards(snapshot);
         }
         else if (lowerMessage.Contains("category") || lowerMessage.Contains("spend most"))
@@ -324,8 +327,8 @@ public sealed class AIInsightsService : IAIInsightsService
             referencedMetrics.Add("Top category");
             referencedMetrics.Add("Recurring spend");
             reply = LooksLikeDecisionOrScenarioQuestion(lowerMessage)
-                ? $"I can help think through that using your current tracker picture. Right now {snapshot.BudgetHealth}, month spend is {snapshot.MonthSpend:C}, and {snapshot.TopCategory} is the leading category. Start with: {snapshot.Suggestions.FirstOrDefault() ?? "upload more receipts for a stronger signal."}"
-                : $"Here is the current picture: {snapshot.BudgetHealth}, month spend is {snapshot.MonthSpend:C}, and {snapshot.TopCategory} is the leading category. Start with: {snapshot.Suggestions.FirstOrDefault() ?? "upload more receipts for a stronger signal."}";
+                ? $"I can help think through that using your current tracker picture. Right now {snapshot.BudgetHealth}, month spend is {Money(snapshot.MonthSpend)}, and {snapshot.TopCategory} is the leading category. Start with: {snapshot.Suggestions.FirstOrDefault() ?? "upload more receipts for a stronger signal."}"
+                : $"Here is the current picture: {snapshot.BudgetHealth}, month spend is {Money(snapshot.MonthSpend)}, and {snapshot.TopCategory} is the leading category. Start with: {snapshot.Suggestions.FirstOrDefault() ?? "upload more receipts for a stronger signal."}";
             cards = BuildGeneralCards(snapshot);
         }
 
@@ -463,7 +466,7 @@ public sealed class AIInsightsService : IAIInsightsService
             .ToList();
     }
 
-    private static List<AiCopilotAlertDto> BuildAlerts(
+    private List<AiCopilotAlertDto> BuildAlerts(
         BudgetAdvisorSnapshotDto budgetAdvisor,
         IReadOnlyList<AiSubscriptionInsightDto> subscriptions,
         int uncategorizedReceiptCount,
@@ -476,7 +479,7 @@ public sealed class AIInsightsService : IAIInsightsService
             alerts.Add(new AiCopilotAlertDto
             {
                 Title = "Budget overspend projected",
-                Detail = $"Current pacing points to {budgetAdvisor.ProjectedSpend:C} against a {budgetAdvisor.TotalBudget:C} budget.",
+                Detail = $"Current pacing points to {Money(budgetAdvisor.ProjectedSpend)} against a {Money(budgetAdvisor.TotalBudget)} budget.",
                 Severity = ApplicationText.Severity.Critical
             });
         }
@@ -485,7 +488,7 @@ public sealed class AIInsightsService : IAIInsightsService
             alerts.Add(new AiCopilotAlertDto
             {
                 Title = "Budget getting tight",
-                Detail = $"Projected spend is nearing the monthly limit with only {budgetAdvisor.RemainingBudget:C} of headroom left.",
+                Detail = $"Projected spend is nearing the monthly limit with only {Money(budgetAdvisor.RemainingBudget)} of headroom left.",
                 Severity = ApplicationText.Severity.Warning
             });
         }
@@ -519,7 +522,7 @@ public sealed class AIInsightsService : IAIInsightsService
             alerts.Add(new AiCopilotAlertDto
             {
                 Title = $"Upcoming recurring charge: {subscription.Vendor}",
-                Detail = $"Expected around {subscription.NextExpectedDate:MMM d} for about {subscription.AverageAmount:C}.",
+                Detail = $"Expected around {subscription.NextExpectedDate:MMM d} for about {Money(subscription.AverageAmount)}.",
                 Severity = ApplicationText.Severity.Info
             });
         }
@@ -541,7 +544,7 @@ public sealed class AIInsightsService : IAIInsightsService
             .ToList();
     }
 
-    private static List<AiCopilotCardDto> BuildBudgetCards(AiInsightSnapshotDto snapshot)
+    private List<AiCopilotCardDto> BuildBudgetCards(AiInsightSnapshotDto snapshot)
     {
         var budgetPulse = snapshot.Insights.FirstOrDefault(insight => insight.Title == "Budget pulse");
 
@@ -557,7 +560,7 @@ public sealed class AIInsightsService : IAIInsightsService
             new()
             {
                 Title = "Month spend",
-                Value = $"{snapshot.MonthSpend:C}",
+                Value = Money(snapshot.MonthSpend),
                 Detail = "Total spend detected in the current month.",
                 Tone = "default"
             },
@@ -571,7 +574,7 @@ public sealed class AIInsightsService : IAIInsightsService
         };
     }
 
-    private static List<AiCopilotCardDto> BuildSubscriptionCards(AiInsightSnapshotDto snapshot)
+    private List<AiCopilotCardDto> BuildSubscriptionCards(AiInsightSnapshotDto snapshot)
     {
         var lead = snapshot.Subscriptions.FirstOrDefault();
 
@@ -587,7 +590,7 @@ public sealed class AIInsightsService : IAIInsightsService
             new()
             {
                 Title = "Recurring monthly total",
-                Value = $"{snapshot.Subscriptions.Sum(item => item.EstimatedMonthlyCost):C}",
+                Value = Money(snapshot.Subscriptions.Sum(item => item.EstimatedMonthlyCost)),
                 Detail = "Estimated monthly cost from likely subscriptions.",
                 Tone = "warning"
             },
@@ -603,7 +606,7 @@ public sealed class AIInsightsService : IAIInsightsService
         };
     }
 
-    private static List<AiCopilotCardDto> BuildCategoryCards(AiInsightSnapshotDto snapshot)
+    private List<AiCopilotCardDto> BuildCategoryCards(AiInsightSnapshotDto snapshot)
     {
         return new List<AiCopilotCardDto>
         {
@@ -617,7 +620,7 @@ public sealed class AIInsightsService : IAIInsightsService
             new()
             {
                 Title = "Recent average",
-                Value = $"{snapshot.RecentAverage:C}",
+                Value = Money(snapshot.RecentAverage),
                 Detail = "Average of your recent tracked months.",
                 Tone = "default"
             },
@@ -631,7 +634,7 @@ public sealed class AIInsightsService : IAIInsightsService
         };
     }
 
-    private static List<AiCopilotCardDto> BuildReceiptCards(AiInsightSnapshotDto snapshot)
+    private List<AiCopilotCardDto> BuildReceiptCards(AiInsightSnapshotDto snapshot)
     {
         var receiptActivity = snapshot.Insights.FirstOrDefault(insight => insight.Title == "Receipt activity");
 
@@ -661,7 +664,7 @@ public sealed class AIInsightsService : IAIInsightsService
         };
     }
 
-    private static List<AiCopilotCardDto> BuildAlertCards(AiInsightSnapshotDto snapshot)
+    private List<AiCopilotCardDto> BuildAlertCards(AiInsightSnapshotDto snapshot)
     {
         return snapshot.Alerts.Take(3).Select(alert => new AiCopilotCardDto
         {
@@ -677,7 +680,7 @@ public sealed class AIInsightsService : IAIInsightsService
         }).ToList();
     }
 
-    private static List<AiCopilotCardDto> BuildGeneralCards(AiInsightSnapshotDto snapshot)
+    private List<AiCopilotCardDto> BuildGeneralCards(AiInsightSnapshotDto snapshot)
     {
         return new List<AiCopilotCardDto>
         {
@@ -698,12 +701,15 @@ public sealed class AIInsightsService : IAIInsightsService
             new()
             {
                 Title = "Recurring spend",
-                Value = $"{snapshot.Subscriptions.Sum(item => item.EstimatedMonthlyCost):C}",
+                Value = Money(snapshot.Subscriptions.Sum(item => item.EstimatedMonthlyCost)),
                 Detail = $"{snapshot.Subscriptions.Count} recurring merchant signals detected.",
                 Tone = snapshot.Subscriptions.Count > 0 ? "warning" : "default"
             }
         };
     }
+
+    private string Money(decimal amount, string format = "C2") =>
+        _displayCurrencyFormatter.FormatFromBase(amount, format);
 
     private static int GetSeverityRank(string severity) => severity switch
     {

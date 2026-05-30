@@ -11,17 +11,20 @@ public sealed class AINotificationService : IAINotificationService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAIInsightsService _aiInsightsService;
     private readonly IAISpendingAnalysisService _spendingAnalysisService;
+    private readonly DisplayCurrencyFormatter _displayCurrencyFormatter;
     private readonly IMemoryCache _cache;
 
     public AINotificationService(
         IUnitOfWork unitOfWork,
         IAIInsightsService aiInsightsService,
         IAISpendingAnalysisService spendingAnalysisService,
+        DisplayCurrencyFormatter displayCurrencyFormatter,
         IMemoryCache cache)
     {
         _unitOfWork = unitOfWork;
         _aiInsightsService = aiInsightsService;
         _spendingAnalysisService = spendingAnalysisService;
+        _displayCurrencyFormatter = displayCurrencyFormatter;
         _cache = cache;
     }
 
@@ -84,7 +87,7 @@ public sealed class AINotificationService : IAINotificationService
             {
                 Id = $"sub-{subscription.Vendor.GetHashCode():x}",
                 Title = $"Upcoming charge: {subscription.Vendor}",
-                Message = $"Expected around {subscription.NextExpectedDate:MMM d} for approx. {subscription.AverageAmount:C}.",
+                Message = $"Expected around {subscription.NextExpectedDate:MMM d} for approx. {_displayCurrencyFormatter.FormatFromBase(subscription.AverageAmount)}.",
                 Type = "subscription",
                 Severity = ApplicationText.Severity.Info,
                 GeneratedAt = now

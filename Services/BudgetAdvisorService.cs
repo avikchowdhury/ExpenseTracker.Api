@@ -7,10 +7,14 @@ namespace ExpenseTracker.Api.Services
     public class BudgetAdvisorService : IBudgetAdvisorService
     {
         private readonly IUnitOfWork _unitOfWork;
+        private readonly DisplayCurrencyFormatter _displayCurrencyFormatter;
 
-        public BudgetAdvisorService(IUnitOfWork unitOfWork)
+        public BudgetAdvisorService(
+            IUnitOfWork unitOfWork,
+            DisplayCurrencyFormatter? displayCurrencyFormatter = null)
         {
             _unitOfWork = unitOfWork;
+            _displayCurrencyFormatter = displayCurrencyFormatter ?? new DisplayCurrencyFormatter();
         }
 
         public async Task<BudgetAdvisorSnapshotDto> GetBudgetAdvisorAsync(int userId, DateTime? referenceUtc = null)
@@ -177,7 +181,7 @@ namespace ExpenseTracker.Api.Services
             return RoundCurrency(baseline * 1.08m);
         }
 
-        private static string BuildSummary(decimal totalBudget, decimal currentSpend, decimal projectedSpend, int daysRemaining)
+        private string BuildSummary(decimal totalBudget, decimal currentSpend, decimal projectedSpend, int daysRemaining)
         {
             if (totalBudget <= 0m && currentSpend <= 0m)
             {
@@ -186,13 +190,13 @@ namespace ExpenseTracker.Api.Services
 
             if (totalBudget <= 0m)
             {
-                return $"You have already spent {currentSpend:C} this month without a budget ceiling. Set category limits so the assistant can flag drift earlier.";
+                return $"You have already spent {Money(currentSpend)} this month without a budget ceiling. Set category limits so the assistant can flag drift earlier.";
             }
 
-            return $"At the current pace you are projected to finish the month at {projectedSpend:C} against a planned budget of {totalBudget:C}. {daysRemaining} day{(daysRemaining == 1 ? string.Empty : "s")} remain in this cycle.";
+            return $"At the current pace you are projected to finish the month at {Money(projectedSpend)} against a planned budget of {Money(totalBudget)}. {daysRemaining} day{(daysRemaining == 1 ? string.Empty : "s")} remain in this cycle.";
         }
 
-        private static List<string> BuildRecommendations(
+        private List<string> BuildRecommendations(
             decimal totalBudget,
             decimal projectedSpend,
             decimal suggestedBudget,
@@ -228,11 +232,11 @@ namespace ExpenseTracker.Api.Services
 
             if (totalBudget > 0m && projectedSpend > totalBudget)
             {
-                recommendations.Add($"At the current pace you are trending {projectedSpend - totalBudget:C} over plan. Trim discretionary spend or raise the categories that are chronically underfunded.");
+                recommendations.Add($"At the current pace you are trending {Money(projectedSpend - totalBudget)} over plan. Trim discretionary spend or raise the categories that are chronically underfunded.");
             }
             else if (totalBudget > 0m && suggestedBudget > totalBudget * 1.1m)
             {
-                recommendations.Add($"Recent pacing suggests a more realistic combined budget near {suggestedBudget:C}. Use that as your next planning baseline.");
+                recommendations.Add($"Recent pacing suggests a more realistic combined budget near {Money(suggestedBudget)}. Use that as your next planning baseline.");
             }
             else if (totalBudget > 0m && projectedSpend < totalBudget * 0.75m)
             {
@@ -255,7 +259,7 @@ namespace ExpenseTracker.Api.Services
                 .ToList();
         }
 
-        private static string BuildCategoryInsight(
+        private string BuildCategoryInsight(
             string category,
             decimal budget,
             decimal spent,
@@ -271,25 +275,25 @@ namespace ExpenseTracker.Api.Services
 
             if (budget <= 0m)
             {
-                return $"You have {spent:C} in tracked spend here but no budget cover yet. Start with a target near {suggestedBudget:C}.";
+                return $"You have {Money(spent)} in tracked spend here but no budget cover yet. Start with a target near {Money(suggestedBudget)}.";
             }
 
             if (projectedSpend > budget)
             {
-                return $"Projected to overshoot by {projectedSpend - budget:C}. This is the strongest candidate for an immediate adjustment.";
+                return $"Projected to overshoot by {Money(projectedSpend - budget)}. This is the strongest candidate for an immediate adjustment.";
             }
 
             if (historicalAverage > budget)
             {
-                return $"Your last three months averaged {historicalAverage:C}, which is already above the current cap.";
+                return $"Your last three months averaged {Money(historicalAverage)}, which is already above the current cap.";
             }
 
             if (suggestedBudget < budget * 0.75m && spent > 0m)
             {
-                return $"This budget has extra headroom. A tighter target near {suggestedBudget:C} would still cover recent pace.";
+                return $"This budget has extra headroom. A tighter target near {Money(suggestedBudget)} would still cover recent pace.";
             }
 
-            return $"Projected to finish at {projectedSpend:C}, leaving about {remaining:C} of headroom if this pace holds.";
+            return $"Projected to finish at {Money(projectedSpend)}, leaving about {Money(remaining)} of headroom if this pace holds.";
         }
 
         private static string DetermineRiskLevel(decimal budget, decimal spent, decimal projectedSpend)
@@ -347,6 +351,9 @@ namespace ExpenseTracker.Api.Services
 
         private static decimal RoundCurrency(decimal value) =>
             Math.Round(value, 2, MidpointRounding.AwayFromZero);
+
+        private string Money(decimal amount, string format = "C2") =>
+            _displayCurrencyFormatter.FormatFromBase(amount, format);
 
         private sealed record BudgetReadModel(string Category, decimal MonthlyLimit);
         private sealed record ExpenseReadModel(DateTime Date, decimal Amount, string CategoryName);

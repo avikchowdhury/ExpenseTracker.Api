@@ -106,6 +106,7 @@ namespace ExpenseTracker.Api.Extensions
             services.AddScoped<IAISpendingAnalysisService, AISpendingAnalysisService>();
             services.AddScoped<IAINotificationService, AINotificationService>();
             services.AddScoped<IAIService, AIService>();
+            services.AddSingleton<DisplayCurrencyFormatter>();
             services.AddHttpClient<IAIModelClient, AIModelClient>();
             services.AddHttpClient<IAIExpenseTextParser, AIExpenseTextParser>();
             services.AddHttpClient<IAIReceiptVisionParser, AIReceiptVisionParser>();
